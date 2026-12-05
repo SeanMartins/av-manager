@@ -30,7 +30,7 @@
 <script>
 // Versione dell'app: unico punto da aggiornare a ogni consegna.
 // Popola la variabile CSS --app-version (footer mobile) e ogni elemento con [data-app-version].
-const APP_VERSION='v2026.11.04e';
+const APP_VERSION='v2026.12.05a';
 document.documentElement.style.setProperty('--app-version',JSON.stringify(APP_VERSION));
 document.addEventListener('DOMContentLoaded',()=>{
   document.querySelectorAll('[data-app-version]').forEach(el=>{el.textContent=APP_VERSION;});
@@ -186,6 +186,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{height:100%;background:var(--color-bg);color:var(--color-text);font-family:var(--font-sans);overflow:hidden}
 body{font-feature-settings:'cv11','ss01';-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 button,input,select,textarea{font-family:inherit}
+/* iOS ingrandisce la pagina sui campi con testo sotto i 16px e non torna indietro: sui touch almeno 16px */
+@media (pointer:coarse){input,select,textarea{font-size:16px!important}}
 :focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
 :focus:not(:focus-visible){outline:none}
 ::selection{background:var(--color-accent-subtle)}
@@ -5916,7 +5918,8 @@ document.addEventListener('click', e=>{
 let _magRenderPending=false;
 function giorniAllaManutenzione(m){
   if(!m.manutIntervallo||!m.manutUltima)return null;
-  const ultima=new Date(m.manutUltima);
+  const mu=String(m.manutUltima);
+  const ultima=new Date(/^\d{4}-\d{2}-\d{2}$/.test(mu)?mu+'T00:00:00':mu);
   const prossima=new Date(ultima);
   prossima.setDate(prossima.getDate()+parseInt(m.manutIntervallo));
   const oggi=new Date();oggi.setHours(0,0,0,0);
@@ -5993,7 +5996,7 @@ const MAG_GRUPPI=['RMM','RMC'];
 function magInUsoIndex(){
   const righe=[];const perId={},perSer={},perNome={};
   const add=(map,k,i)=>{if(k)(map[k]=map[k]||[]).push(i);};
-  cacheDich.filter(d=>!d.rientroData).forEach(d=>(d.articoli||[]).forEach(a=>{
+  cacheDich.filter(d=>!d.rientroData&&!d.eliminatoAt).forEach(d=>(d.articoli||[]).forEach(a=>{
     const i=righe.length;righe.push({qty:a.qty||1,lav:d});
     add(perId,a.id,i);add(perSer,a.ser,i);add(perNome,(a.nome||'').toLowerCase().trim(),i);
   }));
@@ -6018,7 +6021,7 @@ function magRiepilogo(){
 }
 function getInUsoGlobale(m){
   let tot=0;
-  cacheDich.filter(d=>!d.rientroData).forEach(d=>{
+  cacheDich.filter(d=>!d.rientroData&&!d.eliminatoAt).forEach(d=>{
     (d.articoli||[]).forEach(a=>{
       if((a.id&&m.id&&a.id===m.id)||(a.ser&&m.ser&&a.ser===m.ser)||((a.nome||'').toLowerCase().trim()===(m.nome||'').toLowerCase().trim())){
         tot+=a.qty||1;
@@ -6101,6 +6104,7 @@ function _renderMagInner(){
       const manutScaduta=giorniManut!==null&&giorniManut<=0;
       const manutInScadenza=giorniManut!==null&&giorniManut>0&&giorniManut<=14;
 
+      let badgeHtml;
       if(m.stato==='maint'){
         badgeHtml='<span class="bdg ba">In manutenzione</span>';
       } else if(manutScaduta){
@@ -6289,7 +6293,7 @@ async function saveArt(){
 
 function mostraSottoScorta(){
   const inUsoMap={};
-  cacheDich.filter(d=>!d.rientroData).forEach(d=>{
+  cacheDich.filter(d=>!d.rientroData&&!d.eliminatoAt).forEach(d=>{
     (d.articoli||[]).forEach(a=>{
       const key=a.id||('nome:'+(a.nome||'').toLowerCase().trim());
       inUsoMap[key]=(inUsoMap[key]||0)+(a.qty||1);
@@ -6473,7 +6477,7 @@ function apriControlloAnomalie(){
     // 1) Articoli dove "in uso" (per nome) supera la quantità totale — impossibile,
     // segno di materiale mai segnato come rientrato o riferimenti vecchi
     const inUsoPerNome={};
-    cacheDich.filter(d=>!d.rientroData).forEach(d=>{
+    cacheDich.filter(d=>!d.rientroData&&!d.eliminatoAt).forEach(d=>{
       (d.articoli||[]).forEach(a=>{
         const nkey=(a.nome||'').toLowerCase().trim();
         if(!nkey)return;
@@ -8985,7 +8989,7 @@ function plDisponibilitaEDoveUsato(art){
   const qtaTot=art.qty||1;
   let inUso=0;
   const luoghi=[];
-  cacheDich.filter(d=>!d.rientroData&&d.id!==plEditingId).forEach(d=>{
+  cacheDich.filter(d=>!d.rientroData&&!d.eliminatoAt&&d.id!==plEditingId).forEach(d=>{
     (d.articoli||[]).forEach(a=>{
       // Stessa identica logica di corrispondenza di getInUsoGlobale, per essere
       // sempre coerenti con quello che mostra il badge "Esaurito" nel Magazzino
@@ -9086,7 +9090,7 @@ async function plGeneraPDF(){
   }catch(e){logoSrc='';}
 
   const html=`<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">
-  <title>Dichiarazione Esonero Bolla — ${nome}</title>
+  <title>Dichiarazione Esonero Bolla — ${esc(nome)}</title>
   <style>
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:Arial,Helvetica,sans-serif;font-size:10px;color:#000}
@@ -9129,11 +9133,11 @@ async function plGeneraPDF(){
     <div class="grid2">
       <div class="campo">
         <label>Cliente / Evento</label>
-        <span>${nome}</span>
+        <span>${esc(nome)}</span>
       </div>
       <div class="campo">
         <label>Luogo</label>
-        <span>${loc||'—'}</span>
+        <span>${esc(loc||'—')}</span>
       </div>
       <div class="campo">
         <label>Data Uscita</label>
@@ -9169,7 +9173,7 @@ async function plGeneraPDF(){
 
     <div style="text-align:right;font-size:9px;color:#555;margin-bottom:8px">
       ${articoliFlat.length} articoli · Totale pezzi: <strong>${articoliFlat.reduce((s,a)=>s+a.qty,0)}</strong>
-      ${noteVal?` &nbsp;·&nbsp; Note: <em>${noteVal}</em>`:''}
+      ${noteVal?` &nbsp;·&nbsp; Note: <em>${esc(noteVal)}</em>`:''}
     </div>
 
     <!-- FIRME -->
@@ -9178,7 +9182,7 @@ async function plGeneraPDF(){
         <div style="font-size:11px;color:#555;margin-bottom:4px">Data: ${now}</div>
         <div style="font-size:11px;color:#555;margin-bottom:8px">Il Tecnico Responsabile</div>
         ${firmaImg?`<img src="${esc(firmaImg)}" style="max-width:160px;max-height:50px;display:block;margin-bottom:4px">`:'<div style="height:40px"></div>'}
-        <div style="font-size:12px;font-weight:600">${tecnico}</div>
+        <div style="font-size:12px;font-weight:600">${esc(tecnico)}</div>
       </div>
       <div class="firma-box">
         <div style="font-size:11px;color:#555;margin-bottom:4px">Timbro e Firma Aziendale</div>
@@ -9190,7 +9194,7 @@ async function plGeneraPDF(){
     <!-- FOOTER -->
     <div class="footer-doc">
       <span>MMG Multimedia Meeting Group S.n.c. – Via Frusa, 49 – 50131 Firenze</span>
-      <span>${nome} · ${dataUscita}</span>
+      <span>${esc(nome)} · ${dataUscita}</span>
     </div>
 
   </div></body></html>`;
@@ -11261,7 +11265,9 @@ async function scCompletaScadenza(id){
     await DB.collection('scadenzario').doc(id).update({stato:'completato',completataIl:new Date().toISOString()});
     if(s.ricorrenzaMesi){
       const prossima=new Date(s.dataScadenza+'T00:00:00');
-      prossima.setMonth(prossima.getMonth()+s.ricorrenzaMesi);
+      const giorno=prossima.getDate();
+      prossima.setDate(1);prossima.setMonth(prossima.getMonth()+s.ricorrenzaMesi);
+      prossima.setDate(Math.min(giorno,new Date(prossima.getFullYear(),prossima.getMonth()+1,0).getDate()));
       const {id:_old,...resto}=s;
       await DB.collection('scadenzario').add({
         ...resto,
@@ -12527,7 +12533,7 @@ function renderStatusMag(){
 
   // Calcola inUsoMap
   const inUsoMap={};
-  cacheDich.filter(d=>!d.rientroData).forEach(d=>{
+  cacheDich.filter(d=>!d.rientroData&&!d.eliminatoAt).forEach(d=>{
     (d.articoli||[]).forEach(a=>{
       const key=a.id||a.ser||a.nome;
       if(!inUsoMap[key])inUsoMap[key]={qty:0,lavori:[]};
@@ -13351,7 +13357,7 @@ function calcolaPlanning(){
   const fine=toLocalISO(new Date(Date.now()+mesi*30*24*3600*1000));
 
   // Lavori nel periodo + lavori manuali aggiunti
-  const lavori=[...cacheLavoriCal,...cacheDich.filter(d=>!d.rientroData),...planningLavoriManuali]
+  const lavori=[...cacheLavoriCal.filter(l=>!l.eliminatoAt),...cacheDich.filter(d=>!d.rientroData&&!d.eliminatoAt),...planningLavoriManuali]
     .filter(l=>l.data&&l.data>=oggi&&l.data<=fine)
     .sort((a,b)=>a.data.localeCompare(b.data));
 
