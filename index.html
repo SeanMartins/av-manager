@@ -30,7 +30,7 @@
 <script>
 // Versione dell'app: unico punto da aggiornare a ogni consegna.
 // Popola la variabile CSS --app-version (footer mobile) e ogni elemento con [data-app-version].
-const APP_VERSION='v2026.12.05a';
+const APP_VERSION='v2026.12.05b';
 document.documentElement.style.setProperty('--app-version',JSON.stringify(APP_VERSION));
 document.addEventListener('DOMContentLoaded',()=>{
   document.querySelectorAll('[data-app-version]').forEach(el=>{el.textContent=APP_VERSION;});
@@ -6099,7 +6099,8 @@ function _renderMagInner(){
       const qtaDisp=Math.max(0,qtaTotale-qtaInUso);
       const lavoriInUso=getLavoriInUso(m);
       const pct=qtaTotale>0?qtaDisp/qtaTotale:1;
-      const sottoSoglia=(m.sogliaMin!==undefined&&m.sogliaMin!==null)?qtaDisp<=m.sogliaMin:(pct<=0.3||qtaDisp<=2);
+      // Quasi finito solo se l'articolo ha una soglia minima impostata (5/12/2026: prima scattava con ≤2 pezzi o ≤30%)
+      const sottoSoglia=(m.sogliaMin!==undefined&&m.sogliaMin!==null)?qtaDisp<=m.sogliaMin:false;
       const giorniManut=giorniAllaManutenzione(m);
       const manutScaduta=giorniManut!==null&&giorniManut<=0;
       const manutInScadenza=giorniManut!==null&&giorniManut>0&&giorniManut<=14;
@@ -6146,7 +6147,7 @@ function _renderMagInner(){
         '</button>'+
         '<div class="mside">'+
           '<div class="mqty-row">'+
-            '<span class="mqty'+(qtaDisp===0?' zero':qtaDisp<=2?' low':'')+'"><span class="visually-hidden">Disponibili </span>'+qtaDisp+'/'+qtaTotale+barW+'</span>'+
+            '<span class="mqty'+(qtaDisp===0?' zero':sottoSoglia?' low':'')+'"><span class="visually-hidden">Disponibili </span>'+qtaDisp+'/'+qtaTotale+barW+'</span>'+
             '<button type="button" class="icon-btn icon-btn-sm" data-storico="'+m.id+'" aria-label="Storico di '+esc(m.nome)+'"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></button>'+
           '</div>'+
           badgeHtml+
@@ -13037,11 +13038,11 @@ function renderDashboard(){
     }).join('');
   }
 
-  // Magazzino critico: esauriti (rosso) o disponibilità ≤ 30% (avviso)
+  // Magazzino critico: esauriti (rosso) o sotto la soglia minima impostata (avviso)
   const elM=$('dashMag');
   if(elM){
     const critici=cacheMag.filter(m=>!m.eliminatoAt).map(m=>({m,disp:(m.qty||1)-rie.iu.qty(m)}))
-      .filter(({m,disp})=>disp<=0||disp/(m.qty||1)<=0.3)
+      .filter(({m,disp})=>disp<=0||(m.sogliaMin!==undefined&&m.sogliaMin!==null&&disp<=m.sogliaMin))
       .sort((a,b)=>a.disp-b.disp).slice(0,6);
     elM.innerHTML=!critici.length?vuoto('Tutti i materiali sono disponibili'):critici.map(({m,disp})=>{
       const esaurito=disp<=0;
@@ -13114,7 +13115,7 @@ function renderMagDesktop(){
     const pct=qtaTot>0?qtaDisp/qtaTot:1;
     const stato=m.stato==='maint'?'<span class="bdg ba">In manutenzione</span>'
       :qtaDisp===0?'<span class="bdg br">Esaurito</span>'
-      :pct<=0.3?'<span class="bdg ba">Quasi finito</span>'
+      :(m.sogliaMin!==undefined&&m.sogliaMin!==null&&qtaDisp<=m.sogliaMin)?'<span class="bdg ba">Quasi finito</span>'
       :'<span class="bdg bn">Disponibile</span>';
     const nota=m.note
       ?`<button type="button" class="btn btn-sm" onclick="mostraNota('${encUri(m.note||'')}','${encUri(m.nome||'')}')" title="${esc(m.note)}">Nota</button>`:'';
